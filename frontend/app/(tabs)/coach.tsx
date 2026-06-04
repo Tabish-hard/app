@@ -9,6 +9,7 @@ import { Card, H1, H2, Body, Caption, Muted, Button } from "@/src/components/ui"
 import { useAuth } from "@/src/context/AuthContext";
 import { useAppData } from "@/src/context/AppDataContext";
 import { api } from "@/src/lib/api";
+import { deriveLiveProfile } from "@/src/lib/utils";
 import type { CoachMessage } from "@/src/lib/types";
 
 const SUGGESTIONS = [
@@ -40,10 +41,11 @@ export default function CoachScreen() {
 
     try {
       const planSummary = plan ? `${plan.goal_race} marathon plan, week ${plan.current_week ?? 1}/${plan.total_weeks}` : undefined;
+      const liveProfile = profile ? deriveLiveProfile(profile, runs) : undefined;
       const res = await api.coachChatSync({
         session_id: sessionId,
         message: text,
-        profile: profile ?? undefined,
+        profile: liveProfile,
         recent_runs: runs.slice(0, 5),
         current_plan_summary: planSummary,
       });

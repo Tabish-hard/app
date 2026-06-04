@@ -55,6 +55,40 @@ export default function TrainingScreen() {
     }
   };
 
+  const applyAdjustment = async () => {
+    if (!plan || !adaptResult?.adjustments) return;
+    const adj = adaptResult.adjustments;
+    const pctChange = typeof adj.next_week_mileage_pct_change === "number" ? adj.next_week_mileage_pct_change : 0;
+    const extraRest = adj.extra_rest_days || 0;
+    const skipQuality = !!adj.skip_quality_sessions;
+
+    // Apply to next week (or current if at last week)
+    const targetWeekIdx = Math.min((plan.current_week ?? 1), plan.total_weeks - 1);
+    const weeks = plan.weeks.map((w, i) => {
+      if (i !== targetWeekIdx) return w;
+      let workouts = w.workouts.map((wo) => {
+        let next = { ...wo };
+        if (typeof next.distance_km === "number" && next.distance_km > 0) {
+          next.distance_km = Math.round(next.distance_km * (1 + pctChange) * 10) / 10;
+        }
+        if (skipQuality && (next.type === "tempo" || next.type === "interval")) {
+          next.type = "easy";
+          next.description = `[Adjusted] Easy run instead of ${wo.type}. ${next.description}`;
+        }
+        return next;
+      });
+      // Add extra rest days by swapping easiest non-rest day(s) to rest
+      for (let r = 0; r < extraRest; r++) {
+        const idx = workouts.findIndex((x) => x.type === "easy" || x.type === "recovery");
+        if (idx >= 0) workouts[idx] = { ...workouts[idx], type: "rest", distance_km: null, duration_min: null, description: "Rest day (added by Coach Stride)" };
+      }
+      const total = workouts.reduce((s, x) => s + (x.distance_km || 0), 0);
+      return { ...w, workouts, total_distance_km: Math.round(total * 10) / 10, focus: adj.focus || w.focus };
+    });
+    await setPlan({ ...plan, weeks });
+    setAdaptResult({ ...adaptResult, _applied: true });
+  };
+
   if (!plan) {
     return (
       <SafeAreaView style={styles.root} edges={["top"]}>
@@ -214,6 +248,22 @@ export default function TrainingScreen() {
                       <Caption color={colors.orangeBright} style={{ fontStyle: "italic", lineHeight: 20 }}>
                         "{adaptResult.motivational_message}"
                       </Caption>
+                    </View>
+                  )}
+
+                  {adaptResult.needs_adjustment !== false && !adaptResult._applied && adaptResult.adjustments && (
+                    <Button
+                      title="Apply these changes to my plan"
+                      onPress={applyAdjustment}
+                      style={{ marginTop: spacing.md }}
+                      icon={<Ionicons name="checkmark-circle" size={16} color="#fff" />}
+                      testID="plan-adapt-apply"
+                    />
+                  )}
+                  {adaptResult._applied && (
+                    <View style={{ marginTop: spacing.md, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" }}>
+                      <Ionicons name="checkmark-done" size={16} color={colors.success} />
+                      <Caption color={colors.success} style={{ fontWeight: "700" }}>Applied to your plan</Caption>
                     </View>
                   )}
                 </View>

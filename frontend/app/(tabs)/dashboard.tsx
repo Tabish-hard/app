@@ -1,6 +1,6 @@
 // Dashboard — Today's Coach Brief, 4-pillar readiness, race predictor, injury risk, weekly report
-import React, { useEffect, useMemo, useState } from "react";
-import { View, StyleSheet, ScrollView, Pressable, Text, ActivityIndicator } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { View, StyleSheet, ScrollView, Pressable, Text, ActivityIndicator, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -15,6 +15,9 @@ import {
 } from "@/src/lib/utils";
 import { api } from "@/src/lib/api";
 import { RaceCountdown } from "@/src/components/RaceCountdown";
+import { storage } from "@/src/utils/storage";
+import { StorageKeys } from "@/src/lib/storage-keys";
+import { deriveLiveProfile } from "@/src/lib/utils";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -22,6 +25,13 @@ export default function Dashboard() {
   const { plan, runs, achievements, streak, injuries } = useAppData();
   const [brief, setBrief] = useState<string | null>(null);
   const [briefLoading, setBriefLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Live profile reflects what the runner has actually logged.
+  const liveProfile = useMemo(
+    () => (profile ? deriveLiveProfile(profile, runs) : null),
+    [profile, runs]
+  );
 
   const todayWorkout = useMemo(() => {
     if (!plan) return null;
@@ -45,13 +55,21 @@ export default function Dashboard() {
   const report = useMemo(() => buildWeeklyReport(runs), [runs]);
   const planProgress = plan ? ((plan.current_week ?? 1) - 1) / plan.total_weeks : 0;
 
-  // Fetch Coach Brief once per day (cached by date in component lifecycle)
-  useEffect(() => {
-    if (!profile?.onboarded || !plan) return;
+  // Fetch Coach Brief — cached per day in AsyncStorage to avoid LLM cost bombs.
+  const loadBrief = useCallback(async (force = false) => {
+    if (!profile?.onboarded || !plan || !liveProfile) return;
+    const cacheKey = `${profile.id ?? "anon"}-${new Date().toISOString().slice(0, 10)}`;
+    if (!force) {
+      const cached = await storage.getItem<any>(StorageKeys.COACH_BRIEF_CACHE, null);
+      if (cached && cached.key === cacheKey && cached.brief) {
+        setBrief(cached.brief);
+        return;
+      }
+    }
     setBriefLoading(true);
-    api
-      .coachBrief({
-        profile,
+    try {
+      const r = await api.coachBrief({
+        profile: liveProfile,
         todays_workout: todayWorkout || undefined,
         recovery_status: runs[0]?.recovery_status,
         injury_risk_level: risk.level,
@@ -59,16 +77,33 @@ export default function Dashboard() {
         current_week: plan.current_week ?? 1,
         total_weeks: plan.total_weeks,
         streak_days: streak,
-      })
-      .then((r) => setBrief(r.brief))
-      .catch(() => setBrief(null))
-      .finally(() => setBriefLoading(false));
-    // Only re-fetch when key data changes
-  }, [profile?.id, plan?.current_week, runs.length]);  // eslint-disable-line react-hooks/exhaustive-deps
+      });
+      setBrief(r.brief);
+      await storage.setItem(StorageKeys.COACH_BRIEF_CACHE, { key: cacheKey, brief: r.brief } as any);
+    } catch {
+      setBrief(null);
+    } finally {
+      setBriefLoading(false);
+    }
+  }, [profile, liveProfile, plan, todayWorkout, runs, risk.level, streak]);
+
+  useEffect(() => {
+    loadBrief();
+  }, [loadBrief]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadBrief(true);
+    setRefreshing(false);
+  };
 
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.orange} />}
+      >
         {/* Header */}
         <View style={styles.headerRow}>
           <View>

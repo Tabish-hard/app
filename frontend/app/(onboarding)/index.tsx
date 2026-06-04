@@ -26,12 +26,25 @@ export default function OnboardingIndex() {
 
   const [form, setForm] = useState<UserProfile>({
     name: profile?.name ?? "",
-    age: undefined, gender: undefined, height_cm: undefined, weight_kg: undefined,
-    longest_run_km: 0, weekly_mileage_km: 0, avg_pace_min_per_km: undefined,
-    fastest_5k_seconds: undefined, previous_half: false, previous_full: false,
-    days_per_week: 3, preferred_days: [], long_run_day: "sunday",
-    goal_race: "half", target_race_date: undefined, goal_time_seconds: undefined,
-    injury_history: "", current_injuries: "", fitness_level: "beginner",
+    age: profile?.age,
+    gender: profile?.gender,
+    height_cm: profile?.height_cm,
+    weight_kg: profile?.weight_kg,
+    longest_run_km: profile?.longest_run_km ?? 0,
+    weekly_mileage_km: profile?.weekly_mileage_km ?? 0,
+    avg_pace_min_per_km: profile?.avg_pace_min_per_km,
+    fastest_5k_seconds: profile?.fastest_5k_seconds,
+    previous_half: profile?.previous_half ?? false,
+    previous_full: profile?.previous_full ?? false,
+    days_per_week: profile?.days_per_week ?? 3,
+    preferred_days: profile?.preferred_days ?? [],
+    long_run_day: profile?.long_run_day ?? "sunday",
+    goal_race: profile?.goal_race ?? "half",
+    target_race_date: profile?.target_race_date,
+    goal_time_seconds: profile?.goal_time_seconds,
+    injury_history: profile?.injury_history ?? "",
+    current_injuries: profile?.current_injuries ?? "",
+    fitness_level: profile?.fitness_level ?? "beginner",
   });
 
   const update = (patch: Partial<UserProfile>) => setForm((f) => ({ ...f, ...patch }));
@@ -231,7 +244,7 @@ function StepGoals({ form, update }: any) {
         </Pressable>
       </View>
 
-      <Field label="Target race date (YYYY-MM-DD)" value={form.target_race_date ?? ""} onChangeText={(v: string) => update({ target_race_date: v })} placeholder="2026-08-15" testID="ob-race-date" />
+      <Field label="Target race date (YYYY-MM-DD, e.g. 2026-08-15)" value={form.target_race_date ?? ""} onChangeText={(v: string) => update({ target_race_date: v })} placeholder="2026-08-15" testID="ob-race-date" />
       <Field label="Goal finish time in minutes (optional)" value={form.goal_time_seconds ? (form.goal_time_seconds / 60).toString() : ""} onChangeText={(v: string) => update({ goal_time_seconds: v ? Math.round(parseFloat(v) * 60) : undefined })} placeholder="120" keyboardType="decimal-pad" testID="ob-goal-time" />
     </View>
   );

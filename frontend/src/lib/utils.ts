@@ -499,6 +499,29 @@ export function weeklyMileageKm(runs: CompletedRun[]): number {
   return runs.filter((r) => r.run_date >= wsISO).reduce((s, r) => s + r.distance_km, 0);
 }
 
+// Derive an UP-TO-DATE profile from logged runs (overrides stale stored values).
+// This is what makes the "adaptive" promise real.
+export function deriveLiveProfile<T extends {
+  longest_run_km?: number;
+  weekly_mileage_km?: number;
+  avg_pace_min_per_km?: number;
+  fastest_5k_seconds?: number;
+}>(stored: T, runs: CompletedRun[]): T {
+  if (!runs.length) return stored;
+  const stats = lifetimeStats(runs);
+  const weekly = weeklyMileageKm(runs);
+  // Best 5K time: nearest distance 4.5-5.5km, fastest
+  const near5k = runs.filter((r) => r.distance_km >= 4.5 && r.distance_km <= 5.5);
+  const best5k = near5k.length ? Math.min(...near5k.map((r) => r.duration_seconds)) : undefined;
+  return {
+    ...stored,
+    longest_run_km: Math.max(stored.longest_run_km ?? 0, stats.longestRunKm),
+    weekly_mileage_km: Math.max(stored.weekly_mileage_km ?? 0, weekly),
+    avg_pace_min_per_km: stats.avgPaceMinPerKm > 0 ? stats.avgPaceMinPerKm : stored.avg_pace_min_per_km,
+    fastest_5k_seconds: best5k ?? stored.fastest_5k_seconds,
+  };
+}
+
 // Keep old simple readiness for backward compat
 export function computeReadiness(opts: {
   weeklyMileage: number;

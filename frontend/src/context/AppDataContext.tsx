@@ -73,7 +73,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     const updated = [withId, ...runs];
     setRuns(updated);
     await storage.setItem(StorageKeys.RUNS, updated as any);
-    // Detect new badges
+    // Invalidate today's coach brief so it regenerates with new run
+    await storage.removeItem(StorageKeys.COACH_BRIEF_CACHE);
+    // Detect new badges (distance + streak + lifetime + pace)
     const earned = computeEarnedBadges(updated);
     const newBadges = earned.filter((b) => !achievements.includes(b));
     if (newBadges.length) {

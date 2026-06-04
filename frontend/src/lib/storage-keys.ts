@@ -9,4 +9,5 @@ export const StorageKeys = {
   COACH_MESSAGES: "stride42.coach.messages",
   STREAK_DATA: "stride42.streak",
   INJURIES: "stride42.injuries",
+  COACH_BRIEF_CACHE: "stride42.coach.brief.cache",
 } as const;
