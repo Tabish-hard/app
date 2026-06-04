@@ -8,6 +8,7 @@ import { colors, spacing, radius, typography } from "@/src/theme";
 import { Card, H1, H2, H3, Body, Caption, Muted, Micro, Button, Chip } from "@/src/components/ui";
 import { useAppData, getBadgeMeta } from "@/src/context/AppDataContext";
 import { todayISO, paceFromRun, formatPace, formatDuration, validateNewRun } from "@/src/lib/utils";
+import { BadgeCelebration } from "@/src/components/BadgeCelebration";
 
 export default function LogScreen() {
   const { runs, addRun, deleteRun, reportInjury } = useAppData();
@@ -69,7 +70,7 @@ export default function LogScreen() {
     setDifficulty(null); setEnergy(null); setRecovery(null);
     setPain(false); setPainLoc(""); setNotes("");
     setSaving(false);
-    setTimeout(() => setSavedBadges([]), 4000);
+    // No auto-dismiss — user closes celebration manually
   };
 
   return (
@@ -157,16 +158,11 @@ export default function LogScreen() {
           <Button title={saving ? "Saving…" : "Save Run"} onPress={onSave} loading={saving} disabled={!km || !seconds} fullWidth style={{ marginTop: spacing.lg }} testID="log-save" />
 
           {savedBadges.length > 0 && (
-            <View style={styles.badgeAlert}>
-              <Ionicons name="trophy" size={20} color={colors.orange} />
-              <View style={{ flex: 1 }}>
-                <Body style={{ fontWeight: "800", color: colors.orange }}>New badge unlocked!</Body>
-                {savedBadges.map((b) => {
-                  const meta = getBadgeMeta(b);
-                  return <Caption key={b} style={{ marginTop: 2 }}>{meta?.title}</Caption>;
-                })}
-              </View>
-            </View>
+            <BadgeCelebration
+              visible
+              badgeCodes={savedBadges}
+              onClose={() => setSavedBadges([])}
+            />
           )}
 
           {/* Recent runs list */}

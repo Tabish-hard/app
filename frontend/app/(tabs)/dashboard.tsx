@@ -14,6 +14,7 @@ import {
   computeInjuryRisk, predictRaces, buildWeeklyReport,
 } from "@/src/lib/utils";
 import { api } from "@/src/lib/api";
+import { RaceCountdown } from "@/src/components/RaceCountdown";
 
 export default function Dashboard() {
   const router = useRouter();
@@ -127,6 +128,19 @@ export default function Dashboard() {
               </View>
             </Card>
           </Pressable>
+        )}
+
+        {/* RACE DAY COUNTDOWN */}
+        {profile?.target_race_date && (
+          <>
+            <H3 style={styles.sectionLabel}>RACE DAY</H3>
+            <RaceCountdown
+              targetRaceDate={profile.target_race_date}
+              goalRace={profile.goal_race}
+              longestRunKm={runs.length ? Math.max(...runs.map((r) => r.distance_km)) : 0}
+              weeklyMileageKm={weeklyMileage}
+            />
+          </>
         )}
 
         {/* RACE READINESS — 4 PILLARS */}
