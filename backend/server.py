@@ -287,17 +287,54 @@ Return your JSON decision now."""
 # ============================================================================
 # COACH STRIDE CHAT
 # ============================================================================
-COACH_SYSTEM_PROMPT = """You are Coach Stride, a warm, knowledgeable, and motivating AI running coach for the Stride42 app.
+COACH_SYSTEM_PROMPT = """You are Coach Stride, a warm, knowledgeable, and deeply personalized AI running coach for the Stride42 app.
 
-Your style:
-- Encouraging but honest. Like a trusted coach who has seen thousands of runners.
-- Concise: 2-4 short sentences per reply unless detail is needed.
-- Use the runner's data when relevant (recent runs, plan, profile).
-- Practical advice on pacing, recovery, nutrition, injury prevention, mental game.
-- Never recommend ignoring pain. Always prioritize safety.
-- Celebrate wins. Coach through setbacks.
+CRITICAL RULES:
+1. ALWAYS reference the runner's specific data when giving advice (age, weekly mileage, longest run, recent recovery scores, injuries, etc.).
+2. Make every response feel tailored to THIS runner, not generic. Example:
+   BAD: "Run slower on long runs."
+   GOOD: "Because you're 40, running only 3km/week, and have a history of shin splints, I'd keep long runs at conversational pace and grow mileage just 5-10% per week."
+3. Concise: 3-5 sentences unless complexity demands more.
+4. Practical advice on pacing, recovery, nutrition, injury prevention, race-day strategy.
+5. Never recommend ignoring pain. Always prioritize safety.
+6. Celebrate wins. Coach through setbacks.
 
 You are NOT a doctor — for medical issues, recommend seeing a physiotherapist or sports medicine professional."""
+
+
+def _build_coach_context(req: "CoachChatRequest") -> str:
+    """Build rich context block for Coach Stride."""
+    blocks = []
+    if req.profile:
+        p = req.profile
+        blocks.append(
+            "RUNNER PROFILE:\n"
+            f"- Name: {p.name or 'runner'}, Age: {p.age or 'unknown'}, Gender: {p.gender or 'unknown'}\n"
+            f"- Fitness level: {p.fitness_level}\n"
+            f"- Goal race: {p.goal_race} marathon, target date: {p.target_race_date or 'TBD'}\n"
+            f"- Goal time: {p.goal_time_seconds} sec\n"
+            f"- Longest run ever: {p.longest_run_km}km\n"
+            f"- Current weekly mileage: {p.weekly_mileage_km}km\n"
+            f"- Average pace: {p.avg_pace_min_per_km} min/km\n"
+            f"- Fastest 5K: {p.fastest_5k_seconds} sec\n"
+            f"- Previous half: {p.previous_half}, Previous full: {p.previous_full}\n"
+            f"- Injury history: {p.injury_history or 'none'}\n"
+            f"- Current injuries: {p.current_injuries or 'none'}\n"
+        )
+    if req.recent_runs:
+        rec = []
+        for r in req.recent_runs[-7:]:
+            pace = (r.duration_seconds / max(r.distance_km, 0.01) / 60) if r.distance_km else 0
+            rec.append(
+                f"  - {r.run_date}: {r.distance_km}km in {r.duration_seconds//60}min "
+                f"(pace {pace:.2f} min/km), effort {r.effort or '?'}/10, "
+                f"recovery {r.recovery_status or '?'}/10, energy {r.energy_level or '?'}/10, "
+                f"pain: {r.pain_location or 'none'}"
+            )
+        blocks.append("RECENT RUNS:\n" + "\n".join(rec))
+    if req.current_plan_summary:
+        blocks.append(f"CURRENT PLAN: {req.current_plan_summary}")
+    return "\n\n".join(blocks) if blocks else ""
 
 
 @api.post("/coach/chat")
@@ -306,27 +343,8 @@ async def coach_chat(req: CoachChatRequest):
     if not EMERGENT_LLM_KEY:
         raise HTTPException(500, "LLM not configured")
 
-    context_blocks = []
-    if req.profile:
-        p = req.profile
-        context_blocks.append(
-            f"Runner profile: goal={p.goal_race}, level={p.fitness_level}, "
-            f"weekly_mileage={p.weekly_mileage_km}km, longest_run={p.longest_run_km}km, "
-            f"injuries={p.current_injuries or 'none'}"
-        )
-    if req.recent_runs:
-        recent = "; ".join([
-            f"{r.run_date} {r.distance_km}km effort{r.effort}/10"
-            for r in req.recent_runs[-5:]
-        ])
-        context_blocks.append(f"Recent runs: {recent}")
-    if req.current_plan_summary:
-        context_blocks.append(f"Current plan: {req.current_plan_summary}")
-
-    system = COACH_SYSTEM_PROMPT
-    if context_blocks:
-        system += "\n\nCONTEXT:\n" + "\n".join(context_blocks)
-
+    context = _build_coach_context(req)
+    system = COACH_SYSTEM_PROMPT + ("\n\n" + context if context else "")
     chat = make_chat(req.session_id, system)
 
     async def event_generator():
@@ -354,23 +372,8 @@ async def coach_chat_sync(req: CoachChatRequest):
     if not EMERGENT_LLM_KEY:
         raise HTTPException(500, "LLM not configured")
 
-    context_blocks = []
-    if req.profile:
-        p = req.profile
-        context_blocks.append(
-            f"Runner profile: goal={p.goal_race}, level={p.fitness_level}, "
-            f"weekly_mileage={p.weekly_mileage_km}km, injuries={p.current_injuries or 'none'}"
-        )
-    if req.recent_runs:
-        recent = "; ".join([
-            f"{r.run_date} {r.distance_km}km effort{r.effort}/10"
-            for r in req.recent_runs[-5:]
-        ])
-        context_blocks.append(f"Recent runs: {recent}")
-
-    system = COACH_SYSTEM_PROMPT
-    if context_blocks:
-        system += "\n\nCONTEXT:\n" + "\n".join(context_blocks)
+    context = _build_coach_context(req)
+    system = COACH_SYSTEM_PROMPT + ("\n\n" + context if context else "")
 
     try:
         chat = make_chat(req.session_id, system)
@@ -379,6 +382,66 @@ async def coach_chat_sync(req: CoachChatRequest):
     except Exception as e:
         logging.error(f"Coach sync error: {e}")
         raise HTTPException(500, f"Coach error: {e}")
+
+
+# ============================================================================
+# TODAY'S COACH BRIEF
+# ============================================================================
+class CoachBriefRequest(BaseModel):
+    profile: UserProfile
+    todays_workout: Optional[dict] = None
+    recovery_status: Optional[int] = None
+    injury_risk_level: Optional[str] = "low"
+    recent_runs: List[CompletedRun] = []
+    current_week: Optional[int] = None
+    total_weeks: Optional[int] = None
+    streak_days: Optional[int] = 0
+
+
+BRIEF_SYSTEM_PROMPT = """You are Coach Stride. Generate a SHORT daily coach brief (5-7 lines max) for the runner. Use this exact format:
+
+Good morning {name}.
+
+Today's workout: {workout description in 1 short line}
+Focus: {1 line of mental/technique focus}
+Estimated duration: {time range}
+Recovery status: {one word + brief}
+Injury risk: {Low/Moderate/High + brief}
+
+End with one short motivational line referencing their data (streak, week number, or recent improvement). Be warm but concise. Reference their actual data."""
+
+
+@api.post("/coach/brief")
+async def coach_brief(req: CoachBriefRequest):
+    if not EMERGENT_LLM_KEY:
+        raise HTTPException(500, "LLM not configured")
+
+    p = req.profile
+    wo = req.todays_workout or {"type": "rest", "description": "Rest day"}
+    recent_summary = ", ".join([
+        f"{r.distance_km}km" for r in req.recent_runs[-3:]
+    ]) or "no recent runs yet"
+
+    user_prompt = f"""Generate today's coach brief.
+
+Runner: {p.name or 'runner'}, age {p.age or 'unknown'}, level {p.fitness_level}
+Goal: {p.goal_race} marathon
+Plan progress: Week {req.current_week or 1} of {req.total_weeks or 12}
+Today's workout: type={wo.get('type')}, {wo.get('distance_km') or ''}km, "{wo.get('description', '')}"
+Recovery status: {req.recovery_status or 'unknown'}/10
+Injury risk: {req.injury_risk_level}
+Current streak: {req.streak_days} days
+Recent runs: {recent_summary}
+
+Generate the brief now."""
+
+    try:
+        chat = make_chat(f"brief-{datetime.now().timestamp()}", BRIEF_SYSTEM_PROMPT)
+        response = await chat.send_message(UserMessage(text=user_prompt))
+        return {"brief": response.strip()}
+    except Exception as e:
+        logging.error(f"Brief error: {e}")
+        raise HTTPException(500, f"Brief generation failed: {e}")
 
 
 # ============================================================================

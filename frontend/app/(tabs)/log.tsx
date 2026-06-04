@@ -7,7 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, spacing, radius, typography } from "@/src/theme";
 import { Card, H1, H2, H3, Body, Caption, Muted, Micro, Button, Chip } from "@/src/components/ui";
 import { useAppData, getBadgeMeta } from "@/src/context/AppDataContext";
-import { todayISO, paceFromRun, formatPace, formatDuration } from "@/src/lib/utils";
+import { todayISO, paceFromRun, formatPace, formatDuration, validateNewRun } from "@/src/lib/utils";
 
 export default function LogScreen() {
   const { runs, addRun, deleteRun, reportInjury } = useAppData();
@@ -23,10 +23,21 @@ export default function LogScreen() {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [savedBadges, setSavedBadges] = useState<string[]>([]);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const km = parseFloat(distance) || 0;
   const seconds = (parseFloat(duration) || 0) * 60;
   const pace = useMemo(() => (km > 0 ? paceFromRun(km, seconds) / 60 : 0), [km, seconds]); // min/km
+
+  // Detect unrealistic entries
+  React.useEffect(() => {
+    if (km > 0 && seconds > 0) {
+      const w = validateNewRun({ distance_km: km, duration_seconds: seconds }, runs);
+      setWarning(w?.message ?? null);
+    } else {
+      setWarning(null);
+    }
+  }, [km, seconds, runs]);
 
   const onSave = async () => {
     if (!km || !seconds) return;
@@ -84,6 +95,12 @@ export default function LogScreen() {
               <View style={styles.paceRow}>
                 <Ionicons name="speedometer-outline" size={16} color={colors.orange} />
                 <Caption color={colors.orangeBright} style={{ fontWeight: "700" }}>Pace: {pace.toFixed(2)} min/km</Caption>
+              </View>
+            )}
+            {warning && (
+              <View style={styles.warningBox}>
+                <Ionicons name="warning-outline" size={16} color={colors.warning} />
+                <Caption color={colors.warning} style={{ flex: 1, lineHeight: 18 }}>{warning}</Caption>
               </View>
             )}
           </Card>
@@ -225,6 +242,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, fontSize: 16,
   },
   paceRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 4 },
+  warningBox: {
+    flexDirection: "row", gap: 8, alignItems: "flex-start",
+    backgroundColor: colors.surfaceHi, padding: spacing.sm + 2, borderRadius: radius.md,
+    borderWidth: 1, borderColor: colors.warning + "55", marginTop: 4,
+  },
   toggleRow: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     backgroundColor: colors.bg, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border,

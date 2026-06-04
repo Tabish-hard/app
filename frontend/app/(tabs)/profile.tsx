@@ -1,5 +1,5 @@
-// Profile tab — stats, achievements, injury hub, premium, race predictor, sign out
-import React, { useEffect, useState } from "react";
+// Profile tab — photo, lifetime stats, PRs, running level, injury hub, premium, sign out
+import React, { useEffect, useMemo, useState } from "react";
 import { View, StyleSheet, ScrollView, Pressable, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -10,47 +10,43 @@ import { Card, H1, H2, H3, Body, Caption, Muted, Micro, Button } from "@/src/com
 import { useAuth } from "@/src/context/AuthContext";
 import { useAppData, getBadgeMeta } from "@/src/context/AppDataContext";
 import { api } from "@/src/lib/api";
-import { formatDuration } from "@/src/lib/utils";
-
-const ALL_BADGES = [
-  "first_run", "first_5k", "first_10k", "first_15k",
-  "first_half", "first_25k", "first_30k", "first_full",
-];
+import { allBadges } from "@/src/lib/utils";
+import {
+  formatDuration, formatPace, lifetimeStats, personalRecords,
+  computeReadinessBreakdown,
+} from "@/src/lib/utils";
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { profile, signOut, supabaseEnabled, saveProfile } = useAuth();
-  const { runs, achievements, injuries, clearInjury, streak } = useAppData();
-  const [predictions, setPredictions] = useState<any>(null);
-  const [predLoading, setPredLoading] = useState(false);
+  const { runs, achievements, injuries, clearInjury, streak, plan } = useAppData();
   const [injuryGuides, setInjuryGuides] = useState<any>(null);
 
-  // Totals
-  const totalKm = runs.reduce((s, r) => s + r.distance_km, 0);
-  const totalSeconds = runs.reduce((s, r) => s + r.duration_seconds, 0);
-  const longest = runs.length ? Math.max(...runs.map((r) => r.distance_km)) : 0;
+  const stats = useMemo(() => lifetimeStats(runs), [runs]);
+  const prs = useMemo(() => personalRecords(runs), [runs]);
+  const targetRaceKm = plan?.goal_race === "full" ? 42.195 : 21.1;
+  const readiness = useMemo(
+    () => computeReadinessBreakdown({ runs, targetRaceKm, hasActiveInjuries: injuries.length > 0 }),
+    [runs, targetRaceKm, injuries]
+  );
 
   useEffect(() => {
     api.getInjuryGuides().then((d) => setInjuryGuides(d.guides)).catch(() => {});
   }, []);
 
-  const predict = async () => {
-    if (!runs.length) return;
-    setPredLoading(true);
-    try {
-      const res = await api.predictRaceTimes(runs);
-      setPredictions(res.predictions);
-    } catch {
-      // ignore
-    } finally {
-      setPredLoading(false);
-    }
-  };
+  // Derive running level from data
+  const runningLevel = useMemo(() => {
+    if (stats.longestRunKm >= 30 || (profile?.previous_full)) return "Marathon Ready";
+    if (stats.longestRunKm >= 15 || (profile?.previous_half)) return "Half-Trained";
+    if (stats.longestRunKm >= 5) return "5K Runner";
+    if (stats.totalRuns > 0) return "Beginner";
+    return "New Runner";
+  }, [stats, profile]);
 
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Header card */}
+        {/* Header */}
         <View style={styles.headerCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{(profile?.name?.[0] ?? "R").toUpperCase()}</Text>
@@ -58,53 +54,85 @@ export default function ProfileScreen() {
           <H1 style={{ textAlign: "center", marginTop: spacing.md }}>{profile?.name ?? "Runner"}</H1>
           <Caption style={{ textAlign: "center", marginTop: 4 }}>{profile?.email}</Caption>
 
+          <View style={styles.levelBadge}>
+            <Ionicons name="ribbon" size={14} color={colors.orange} />
+            <Text style={{ color: colors.orange, fontWeight: "800", fontSize: 12 }}>{runningLevel.toUpperCase()}</Text>
+          </View>
+
           <View style={styles.statsRow}>
             <Stat label="STREAK" value={`${streak}d`} icon="flame" />
-            <Stat label="TOTAL KM" value={totalKm.toFixed(1)} icon="trending-up" />
-            <Stat label="HOURS" value={(totalSeconds / 3600).toFixed(1)} icon="time-outline" />
+            <Stat label="LIFETIME KM" value={stats.totalKm.toFixed(1)} icon="trending-up" />
+            <Stat label="HOURS" value={stats.totalHours.toFixed(1)} icon="time-outline" />
           </View>
         </View>
 
-        {/* Achievements grid */}
-        <H3 style={styles.sectionLabel}>MILESTONES</H3>
+        {/* Race goal card */}
+        <H3 style={styles.sectionLabel}>RACE GOAL</H3>
+        <Card>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <View>
+              <H2>{profile?.goal_race === "full" ? "Full Marathon" : "Half Marathon"}</H2>
+              <Caption style={{ marginTop: 4 }}>
+                {profile?.target_race_date ?? "No date set"}{profile?.goal_time_seconds ? ` · Goal ${formatDuration(profile.goal_time_seconds)}` : ""}
+              </Caption>
+            </View>
+            <View style={{ alignItems: "center" }}>
+              <Text style={{ color: colors.orange, fontSize: 28, fontWeight: "900" }}>{readiness.overall}</Text>
+              <Caption color={colors.textMuted}>READY</Caption>
+            </View>
+          </View>
+        </Card>
+
+        {/* PERSONAL RECORDS */}
+        <H3 style={styles.sectionLabel}>PERSONAL RECORDS</H3>
+        {prs.length > 0 ? (
+          <View style={{ gap: spacing.sm }}>
+            {prs.map((pr) => (
+              <Card key={pr.distance} style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+                <View style={styles.prMedal}>
+                  <Ionicons name="trophy" size={18} color={colors.orange} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Body style={{ fontWeight: "700" }}>{pr.distance} · {pr.km.toFixed(2)} km</Body>
+                  <Caption>{pr.date}</Caption>
+                </View>
+                <Text style={{ color: colors.orange, fontWeight: "900", fontSize: 18 }}>{formatDuration(pr.seconds)}</Text>
+              </Card>
+            ))}
+          </View>
+        ) : (
+          <Card style={styles.emptyMini}>
+            <Ionicons name="trophy-outline" size={24} color={colors.textDim} />
+            <Caption style={{ marginTop: spacing.sm, textAlign: "center" }}>Log a 5K+ run to start setting PRs.</Caption>
+          </Card>
+        )}
+
+        {/* LIFETIME STATS */}
+        <H3 style={styles.sectionLabel}>LIFETIME STATS</H3>
+        <Card>
+          <View style={styles.statsGrid}>
+            <BigStat label="Total Runs" value={stats.totalRuns.toString()} />
+            <BigStat label="Total KM" value={stats.totalKm.toFixed(1)} />
+            <BigStat label="Longest" value={`${stats.longestRunKm.toFixed(1)} km`} />
+            <BigStat label="Fastest Pace" value={stats.fastestPaceMinPerKm > 0 ? `${stats.fastestPaceMinPerKm.toFixed(2)}` : "—"} unit={stats.fastestPaceMinPerKm > 0 ? "min/km" : ""} />
+            <BigStat label="Avg Pace" value={stats.avgPaceMinPerKm > 0 ? `${stats.avgPaceMinPerKm.toFixed(2)}` : "—"} unit={stats.avgPaceMinPerKm > 0 ? "min/km" : ""} />
+            <BigStat label="Hours" value={stats.totalHours.toFixed(1)} />
+          </View>
+        </Card>
+
+        {/* BADGES */}
+        <H3 style={styles.sectionLabel}>MILESTONES · {achievements.length}/{allBadges().length}</H3>
         <View style={styles.badgeGrid}>
-          {ALL_BADGES.map((code) => {
-            const meta = getBadgeMeta(code);
-            const earned = achievements.includes(code);
+          {allBadges().map((b) => {
+            const earned = achievements.includes(b.code);
             return (
-              <View key={code} style={[styles.badgeBox, earned ? styles.badgeEarned : styles.badgeLocked]}>
+              <View key={b.code} style={[styles.badgeBox, earned ? styles.badgeEarned : styles.badgeLocked]}>
                 <Ionicons name={earned ? "medal" : "lock-closed-outline"} size={22} color={earned ? colors.orange : colors.textDim} />
-                <Caption style={{ marginTop: 6, textAlign: "center", color: earned ? colors.text : colors.textDim, fontWeight: "700" }}>
-                  {meta?.title}
-                </Caption>
+                <Caption style={{ marginTop: 6, textAlign: "center", color: earned ? colors.text : colors.textDim, fontWeight: "700" }}>{b.title}</Caption>
               </View>
             );
           })}
         </View>
-
-        {/* Race predictor */}
-        <H3 style={styles.sectionLabel}>RACE PREDICTOR</H3>
-        <Card>
-          {!predictions ? (
-            <View>
-              <Caption style={{ lineHeight: 19, marginBottom: spacing.md }}>
-                Based on your recent runs, we'll predict your finish times at 5K, 10K, half, and full marathon.
-              </Caption>
-              <Button title={predLoading ? "Calculating…" : "Predict my times"} onPress={predict} loading={predLoading} disabled={!runs.length} testID="predict-times" />
-              {!runs.length && <Caption style={{ marginTop: spacing.sm }}>Log at least one run first.</Caption>}
-            </View>
-          ) : (
-            <View style={{ gap: spacing.sm }}>
-              <PredictRow label="5K" seconds={predictions["5k_seconds"]} />
-              <PredictRow label="10K" seconds={predictions["10k_seconds"]} />
-              <PredictRow label="HALF" seconds={predictions["half_seconds"]} />
-              <PredictRow label="FULL" seconds={predictions["full_seconds"]} />
-              <Pressable onPress={predict} style={{ marginTop: spacing.sm }}>
-                <Caption color={colors.orange}>↻ Refresh</Caption>
-              </Pressable>
-            </View>
-          )}
-        </Card>
 
         {/* Active injuries */}
         {injuries.length > 0 && (
@@ -162,26 +190,21 @@ export default function ProfileScreen() {
         <Card style={{ borderColor: profile?.is_premium ? colors.orange : colors.border, borderWidth: profile?.is_premium ? 2 : 1 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <View style={{ flex: 1 }}>
-              <Micro color={profile?.is_premium ? colors.orange : colors.textMuted}>
-                {profile?.is_premium ? "PREMIUM" : "FREE PLAN"}
-              </Micro>
-              <H3 style={{ marginTop: 4 }}>
-                {profile?.is_premium ? "All features unlocked" : "Half marathon plans + basics"}
-              </H3>
+              <Micro color={profile?.is_premium ? colors.orange : colors.textMuted}>{profile?.is_premium ? "PREMIUM" : "FREE PLAN"}</Micro>
+              <H3 style={{ marginTop: 4 }}>{profile?.is_premium ? "All features unlocked" : "Basic plans + tracking"}</H3>
             </View>
             <Ionicons name={profile?.is_premium ? "diamond" : "diamond-outline"} size={28} color={colors.orange} />
           </View>
           {!profile?.is_premium && (
             <>
-              <Caption style={{ marginTop: spacing.sm, lineHeight: 19 }}>
-                Upgrade for marathon plans, unlimited Coach Stride, adaptive coaching, and advanced analytics.
-              </Caption>
-              <Button
-                title="Upgrade to Premium"
-                onPress={() => saveProfile({ is_premium: true })}
-                style={{ marginTop: spacing.md }}
-                testID="upgrade-premium"
-              />
+              <View style={{ marginTop: spacing.md, gap: 6 }}>
+                <PremiumLine text="Adaptive AI plans" />
+                <PremiumLine text="Race predictor + injury prediction" />
+                <PremiumLine text="Weekly performance reports" />
+                <PremiumLine text="Unlimited Coach Stride chats" />
+                <PremiumLine text="Advanced analytics" />
+              </View>
+              <Button title="Upgrade to Premium" onPress={() => saveProfile({ is_premium: true })} style={{ marginTop: spacing.md }} testID="upgrade-premium" />
               <Caption style={{ marginTop: spacing.sm, color: colors.textDim, textAlign: "center" }}>Payments coming soon — premium unlocked free during preview.</Caption>
             </>
           )}
@@ -191,7 +214,6 @@ export default function ProfileScreen() {
         <H3 style={styles.sectionLabel}>ACCOUNT</H3>
         <Card style={{ gap: spacing.md }}>
           <Row label="Supabase sync" value={supabaseEnabled ? "Enabled" : "Demo mode"} />
-          <Row label="Goal race" value={profile?.goal_race === "full" ? "Full marathon" : "Half marathon"} />
           <Row label="Fitness level" value={profile?.fitness_level ?? "—"} />
           <Pressable onPress={() => router.push("/(onboarding)")} style={styles.row} testID="edit-profile">
             <Body style={{ flex: 1, color: colors.orange }}>Edit profile / regenerate plan</Body>
@@ -209,11 +231,11 @@ export default function ProfileScreen() {
   );
 }
 
-function PredictRow({ label, seconds }: { label: string; seconds: number }) {
+function PremiumLine({ text }: { text: string }) {
   return (
-    <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
-      <Micro color={colors.textMuted}>{label}</Micro>
-      <Body style={{ fontWeight: "800", color: colors.orange }}>{formatDuration(seconds)}</Body>
+    <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+      <Ionicons name="checkmark-circle" size={14} color={colors.orange} />
+      <Caption style={{ color: colors.text, flex: 1 }}>{text}</Caption>
     </View>
   );
 }
@@ -237,27 +259,35 @@ function Stat({ label, value, icon }: { label: string; value: string; icon: any 
   );
 }
 
+function BigStat({ label, value, unit }: { label: string; value: string; unit?: string }) {
+  return (
+    <View style={styles.bigStat}>
+      <Caption color={colors.textMuted}>{label}</Caption>
+      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 4, marginTop: 2 }}>
+        <Text style={styles.bigStatValue}>{value}</Text>
+        {unit && <Caption color={colors.textMuted}>{unit}</Caption>}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   scroll: { padding: spacing.lg, paddingBottom: 80 },
-  headerCard: {
-    backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.lg,
-    alignItems: "center", borderWidth: 1, borderColor: colors.border,
-  },
-  avatar: {
-    width: 72, height: 72, borderRadius: 36, backgroundColor: colors.orange,
-    alignItems: "center", justifyContent: "center",
-  },
+  headerCard: { backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.lg, alignItems: "center", borderWidth: 1, borderColor: colors.border },
+  avatar: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.orange, alignItems: "center", justifyContent: "center" },
   avatarText: { color: "#fff", fontSize: 28, fontWeight: "900" },
+  levelBadge: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.md, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: colors.orangeDim, borderRadius: 999, borderWidth: 1, borderColor: colors.orange },
   statsRow: { flexDirection: "row", marginTop: spacing.lg, width: "100%", borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
   sectionLabel: { color: colors.textMuted, ...typography.micro, letterSpacing: 1, marginTop: spacing.lg, marginBottom: spacing.sm },
+  prMedal: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.orangeDim, alignItems: "center", justifyContent: "center" },
+  statsGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  bigStat: { width: "47%", padding: spacing.sm + 2, backgroundColor: colors.surfaceHi, borderRadius: radius.md },
+  bigStatValue: { color: colors.text, fontWeight: "900", fontSize: 20 },
   badgeGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  badgeBox: {
-    width: "23%", aspectRatio: 1, borderRadius: radius.md,
-    alignItems: "center", justifyContent: "center", padding: 6,
-    borderWidth: 1,
-  },
+  badgeBox: { width: "23%", aspectRatio: 1, borderRadius: radius.md, alignItems: "center", justifyContent: "center", padding: 6, borderWidth: 1 },
   badgeEarned: { backgroundColor: colors.surface, borderColor: colors.orange },
   badgeLocked: { backgroundColor: colors.bgElevated, borderColor: colors.border, opacity: 0.6 },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  emptyMini: { alignItems: "center", padding: spacing.lg },
 });

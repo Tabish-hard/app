@@ -177,12 +177,46 @@ export default function TrainingScreen() {
               testID="plan-adapt"
             />
             {adaptResult && (
-              <View style={{ marginTop: spacing.md, padding: spacing.md, backgroundColor: colors.surfaceHi, borderRadius: radius.md }}>
-                <Caption color={colors.orange} style={{ ...typography.micro }}>{adaptResult.trigger?.toUpperCase().replace("_", " ")}</Caption>
-                <Body style={{ marginTop: 6, lineHeight: 22 }}>{adaptResult.reasoning}</Body>
-                {adaptResult.motivational_message && (
-                  <Caption color={colors.orangeBright} style={{ marginTop: spacing.sm, fontStyle: "italic" }}>"{adaptResult.motivational_message}"</Caption>
-                )}
+              <View style={{ marginTop: spacing.md }}>
+                <View style={styles.adjustmentCard}>
+                  <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginBottom: spacing.sm }}>
+                    <Ionicons name="sparkles" size={16} color={colors.orange} />
+                    <Caption color={colors.orange} style={{ ...typography.micro, letterSpacing: 1 }}>
+                      {(adaptResult.trigger || "ANALYSIS").toUpperCase().replace(/_/g, " ")}
+                    </Caption>
+                  </View>
+                  <Body style={{ lineHeight: 22, marginBottom: spacing.sm }}>{adaptResult.reasoning}</Body>
+
+                  {adaptResult.adjustments && (
+                    <View style={styles.adjustList}>
+                      {typeof adaptResult.adjustments.next_week_mileage_pct_change === "number" && adaptResult.adjustments.next_week_mileage_pct_change !== 0 && (
+                        <AdjustRow
+                          icon="trending-up"
+                          label="Next week mileage"
+                          value={`${adaptResult.adjustments.next_week_mileage_pct_change > 0 ? "+" : ""}${Math.round(adaptResult.adjustments.next_week_mileage_pct_change * 100)}%`}
+                          danger={adaptResult.adjustments.next_week_mileage_pct_change < 0}
+                        />
+                      )}
+                      {adaptResult.adjustments.skip_quality_sessions && (
+                        <AdjustRow icon="pause-circle" label="Quality sessions" value="Skipped" danger />
+                      )}
+                      {adaptResult.adjustments.extra_rest_days > 0 && (
+                        <AdjustRow icon="bed" label="Extra rest days" value={`+${adaptResult.adjustments.extra_rest_days}`} />
+                      )}
+                      {adaptResult.adjustments.focus && (
+                        <AdjustRow icon="flag" label="Focus" value={adaptResult.adjustments.focus} />
+                      )}
+                    </View>
+                  )}
+
+                  {adaptResult.motivational_message && (
+                    <View style={{ marginTop: spacing.md, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border }}>
+                      <Caption color={colors.orangeBright} style={{ fontStyle: "italic", lineHeight: 20 }}>
+                        "{adaptResult.motivational_message}"
+                      </Caption>
+                    </View>
+                  )}
+                </View>
               </View>
             )}
           </Card>
@@ -213,4 +247,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999,
   }),
   typeBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
+  adjustmentCard: {
+    padding: spacing.md,
+    backgroundColor: colors.orangeDim,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.orange,
+  },
+  adjustList: { gap: 8, marginTop: spacing.xs },
+  adjustRow: {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    backgroundColor: colors.surface, padding: 10, borderRadius: radius.md,
+  },
 });
+
+function AdjustRow({ icon, label, value, danger }: { icon: any; label: string; value: string; danger?: boolean }) {
+  return (
+    <View style={styles.adjustRow}>
+      <Ionicons name={icon} size={16} color={danger ? colors.danger : colors.orange} />
+      <Caption style={{ flex: 1, color: colors.text }}>{label}</Caption>
+      <Caption style={{ fontWeight: "800", color: danger ? colors.danger : colors.orange }}>{value}</Caption>
+    </View>
+  );
+}

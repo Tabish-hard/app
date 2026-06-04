@@ -43,6 +43,17 @@ export const api = {
     current_plan_summary?: string;
   }) => postJson<{ reply: string }>("/coach/chat-sync", input),
 
+  coachBrief: (input: {
+    profile: UserProfile;
+    todays_workout?: any;
+    recovery_status?: number;
+    injury_risk_level?: string;
+    recent_runs?: CompletedRun[];
+    current_week?: number;
+    total_weeks?: number;
+    streak_days?: number;
+  }) => postJson<{ brief: string }>("/coach/brief", input),
+
   predictRaceTimes: (recent_runs: CompletedRun[]) =>
     postJson<{
       predictions: {
